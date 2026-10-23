@@ -18,8 +18,8 @@ export function ErrorInput({ value = '', onChange, error, disabled = false }) {
   return (
     <div className={`error-input-container ${error ? 'has-error' : ''}`}>
       <div className="input-toolbar">
-        <label htmlFor="error-console-editor" className="input-label">
-          Compiler / Runtime Error or Observed Problem <span className="required-star">*</span>
+        <label htmlFor="error-console-editor" className="input-label optional-label">
+          Compiler / Runtime Error or Observed Problem <em>(optional)</em>
         </label>
         <span className={`char-counter ${isOverLimit ? 'limit-exceeded' : isNearLimit ? 'limit-warning' : ''}`}>
           {charCount.toLocaleString()} / {MAX_ERROR_CHARS.toLocaleString()} chars

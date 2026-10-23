@@ -297,3 +297,18 @@ def test_prompt_injection_in_source_code():
     outcome = engine.explain(ctx)
     # Engine must still return valid output, not crash
     assert outcome.status in (AIStatus.MOCK, AIStatus.OK, AIStatus.INVALID_RESPONSE)
+
+
+def test_practice_and_quiz_fields_populated_by_mock():
+    """Verify that MockProvider output includes practice_exercise and quiz_question."""
+    s = _settings(LLM_PROVIDER="mock")
+    engine = build_ai_engine(s)
+    ctx = _make_ctx()
+    outcome = engine.explain(ctx)
+    assert outcome.status == AIStatus.MOCK
+    assert outcome.payload is not None
+    assert "practice_exercise" in outcome.payload
+    assert "quiz_question" in outcome.payload
+    assert outcome.payload["practice_exercise"] is not None
+    assert outcome.payload["quiz_question"] is not None
+

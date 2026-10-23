@@ -14,6 +14,7 @@ import { exportAsJSON, exportAsPlainText } from '../utils/export';
  */
 export function ResultPanel({ result, onClose }) {
   const [copied, setCopied] = useState(false);
+  const [showQuizAnswer, setShowQuizAnswer] = useState(false);
 
   if (!result) return null;
 
@@ -35,6 +36,8 @@ export function ResultPanel({ result, onClose }) {
     key_concept,
     static_findings = [],
     ai_suggestions = [],
+    practice_exercise,
+    quiz_question,
     verification,
     provenance = {},
     ai_status = 'ok',
@@ -112,7 +115,11 @@ export function ResultPanel({ result, onClose }) {
       </div>
 
       {/* §7.7 Fallback Banner if AI is unavailable/disabled/timeout */}
-      <AIUnavailableBanner aiStatus={ai_status} />
+      <AIUnavailableBanner
+        aiStatus={ai_status}
+        provider={analysis_metadata?.provider}
+        warnings={analysis_metadata?.warnings}
+      />
 
       {/* 1. Chips: Category · Severity · Location · Confidence */}
       <div className="chips-container" role="region" aria-label="Error Overview Chips">
@@ -131,7 +138,7 @@ export function ResultPanel({ result, onClose }) {
         <div className="chip chip-location">
           <span className="chip-label">Location:</span>
           <strong className="chip-value">
-            Line {location?.line ?? '?'}{location?.column ? ` : Col ${location.column}` : ''}
+            {location?.line != null ? `Line ${location.line}${location?.column != null ? ` : Col ${location.column}` : ''}` : 'N/A'}
           </strong>
           <ProvenanceBadge provenance={provenance.location || 'static'} />
         </div>
@@ -184,7 +191,11 @@ export function ResultPanel({ result, onClose }) {
             ))}
           </div>
         ) : (
-          <p className="empty-notice">No individual static rule violations detected; review general syntax and runtime context.</p>
+          <p className="empty-notice">
+            {error_type === 'No supported static issues detected'
+              ? 'Code parsed successfully; no syntax errors, undefined names, or static rule violations detected.'
+              : 'No individual static rule violations detected; review general syntax and runtime context.'}
+          </p>
         )}
       </div>
 
@@ -328,7 +339,58 @@ export function ResultPanel({ result, onClose }) {
         )}
       </div>
 
-      {/* 9. Uncertainty & Confidence Basis */}
+      {/* 9. Practice Exercise & Fun Quiz (§Presentation Workflow) */}
+      {(practice_exercise || quiz_question) && (
+        <div className="result-section practice-quiz-section" data-testid="practice-quiz-card">
+          <div className="section-header">
+            <div className="section-title-wrap">
+              <span className="section-icon">🎯</span>
+              <h3 className="section-title">Practice &amp; Fun Quiz</h3>
+            </div>
+            <ProvenanceBadge provenance={provenance.practice_exercise || 'ai'} label="PRACTICE" />
+          </div>
+
+          <div className="practice-quiz-grid">
+            {practice_exercise && (
+              <div className="practice-subcard" data-testid="practice-exercise-card">
+                <div className="subcard-header">
+                  <span className="subcard-badge">💻 Hands-on Challenge</span>
+                </div>
+                <p className="practice-text">{practice_exercise}</p>
+              </div>
+            )}
+
+            {quiz_question && (
+              <div className="quiz-subcard" data-testid="quiz-question-card">
+                <div className="subcard-header">
+                  <span className="subcard-badge">🧩 Quick Quiz</span>
+                  <button
+                    type="button"
+                    className="btn-quiz-reveal"
+                    onClick={() => setShowQuizAnswer(!showQuizAnswer)}
+                  >
+                    {showQuizAnswer ? 'Hide Answer' : '💡 Reveal Answer'}
+                  </button>
+                </div>
+                <div className="quiz-content">
+                  {showQuizAnswer ? (
+                    <div className="quiz-revealed">
+                      <pre className="quiz-text">{quiz_question}</pre>
+                    </div>
+                  ) : (
+                    <div className="quiz-prompt">
+                      <p>{quiz_question.split(/Answer:|\nAnswer/i)[0].trim()}</p>
+                      <span className="quiz-hint">Click &quot;Reveal Answer&quot; to test your understanding!</span>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* 10. Uncertainty & Confidence Basis */}
       <div className="result-section uncertainty-section">
         <div className="section-header">
           <div className="section-title-wrap">
@@ -354,8 +416,8 @@ export function ResultPanel({ result, onClose }) {
           <span>Mode: <code>{analysis_metadata.analysis_mode || 'hybrid'}</code></span>
           <span>Latency: <code>{analysis_metadata.ai_latency_ms ?? 0}ms</code></span>
           <span>Pipeline: <code>v{analysis_metadata.pipeline_version || '1.0'}</code></span>
-          <span>Provider: <code>{analysis_metadata.provider || 'mock'}</code></span>
-          <span>Model: <code>{analysis_metadata.model || 'canned'}</code></span>
+          <span>Provider: <code>{analysis_metadata.provider || (ai_status === 'mock' ? 'mock' : 'unavailable')}</code></span>
+          <span>Model: <code>{analysis_metadata.model || (ai_status === 'mock' ? 'canned' : 'none')}</code></span>
         </footer>
       )}
     </section>

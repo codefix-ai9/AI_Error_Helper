@@ -8,7 +8,7 @@
  */
 
 /**
- * @typedef {'Syntax' | 'Runtime' | 'Type' | 'Logic' | 'Name / Reference' | 'Dependency' | 'Configuration' | 'Indentation' | 'Import' | 'Unknown / Requires Review'} ErrorType
+ * @typedef {'Syntax' | 'Runtime' | 'Type' | 'Logic' | 'Name / Reference' | 'Dependency' | 'Configuration' | 'Indentation' | 'Import' | 'No supported static issues detected' | 'Unknown / Requires Review'} ErrorType
  */
 
 /**

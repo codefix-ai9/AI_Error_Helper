@@ -28,8 +28,9 @@ venv/
 .env
 
 # Database
-data/app.db
-data/app.db-journal
+data/*.db
+data/*.db-*
+data/*.db-journal
 
 # IDE
 .idea/

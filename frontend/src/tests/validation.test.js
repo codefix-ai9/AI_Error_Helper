@@ -32,14 +32,21 @@ describe('Client-Side Validation (§5.6)', () => {
     expect(res.errors.source_code).toBe('Please provide the source code before analysis.');
   });
 
-  it('fails when error input is blank', () => {
-    const res = validateAnalysisInput({
+  it('passes when error input is blank or omitted in code-first mode', () => {
+    const withBlank = validateAnalysisInput({
       language: 'python',
       source_code: 'print(x)',
       error_input: ''
     });
-    expect(res.isValid).toBe(false);
-    expect(res.errors.error_input).toBe('Please provide the compiler/runtime error or observed problem.');
+    expect(withBlank.isValid).toBe(true);
+    expect(withBlank.errors.error_input).toBeUndefined();
+
+    const withOmitted = validateAnalysisInput({
+      language: 'python',
+      source_code: 'print(x)'
+    });
+    expect(withOmitted.isValid).toBe(true);
+    expect(withOmitted.errors.error_input).toBeUndefined();
   });
 
   it('fails when source code exceeds character limit (20,000)', () => {

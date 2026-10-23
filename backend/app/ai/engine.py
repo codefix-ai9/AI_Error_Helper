@@ -43,6 +43,8 @@ _AI_JSON_SCHEMA: Dict[str, Any] = {
         "key_concept": {"type": "string"},
         "uncertainty_note": {"type": "string"},
         "suggested_category": {"type": ["string", "null"]},
+        "practice_exercise": {"type": ["string", "null"]},
+        "quiz_question": {"type": ["string", "null"]},
     },
     "required": [
         "explanation", "probable_cause", "debugging_steps",
@@ -67,9 +69,10 @@ def _build_payload(ctx: AIRequestContext) -> Dict[str, Any]:
         + ni.source_code
         + "\n</source_code>"
     )
+    clean_err = ni.error_text_clean.strip() if ni.error_text_clean else ""
     error_delimited = (
         "<error_output>\n"
-        + ni.error_text_clean
+        + (clean_err if clean_err else "None provided. Analyze source code directly.")
         + "\n</error_output>"
     )
 
@@ -122,6 +125,32 @@ def _suggestions_from_explanation(exp: AIExplanation, error_type: ErrorType) -> 
     return suggestions
 
 
+def _sanitize_error(msg: str, api_key: str = "") -> str:
+    if not msg:
+        return ""
+    if api_key and api_key in msg:
+        msg = msg.replace(api_key, "<REDACTED_API_KEY>")
+    import re
+    msg = re.sub(r'sk-[a-zA-Z0-9_\-]{10,}', '<REDACTED_API_KEY>', msg)
+    return msg
+
+
+def _format_provider_error(e: Exception, api_key: str = "") -> str:
+    err_type = type(e).__name__
+    msg = None
+    if hasattr(e, "body") and isinstance(e.body, dict) and "message" in e.body:
+        msg = str(e.body["message"])
+        err_code = e.body.get("code")
+        if err_code:
+            msg = f"{err_code}: {msg}"
+    elif hasattr(e, "message") and e.message:
+        msg = str(e.message)
+    else:
+        msg = str(e)
+    formatted = f"{err_type}: {msg}" if msg else err_type
+    return _sanitize_error(formatted, api_key)
+
+
 class RealAIEngine(AIEnginePort):
     def __init__(self, provider, settings: Settings):
         self._provider = provider
@@ -132,6 +161,8 @@ class RealAIEngine(AIEnginePort):
         t_start = time.monotonic()
         repair_attempts = 0
         warnings: list = []
+        provider_name = getattr(self._settings, "LLM_PROVIDER", "") or type(self._provider).__name__
+        model_name = getattr(self._settings, "LLM_MODEL", "")
 
         try:
             payload = _build_payload(ctx)
@@ -168,9 +199,6 @@ class RealAIEngine(AIEnginePort):
 
             suggestions = _suggestions_from_explanation(explanation, ctx.static_result.error_type)
 
-            provider_name = type(self._provider).__name__
-            model_name = getattr(self._settings, "LLM_MODEL", "")
-
             return AIOutcome(
                 status=AIStatus.OK,
                 payload=explanation.model_dump(),
@@ -187,21 +215,38 @@ class RealAIEngine(AIEnginePort):
             logger.warning("AI validation error after %d repair attempt(s): %s", repair_attempts, e)
             return AIOutcome(
                 status=AIStatus.INVALID_RESPONSE,
+                provider=provider_name,
+                model=model_name,
                 latency_ms=latency_ms,
                 repair_attempts=repair_attempts,
-                warnings=[str(e)],
+                warnings=[_sanitize_error(str(e), self._settings.LLM_API_KEY)],
             )
         except TimeoutError as e:
             latency_ms = int((time.monotonic() - t_start) * 1000)
             logger.warning("AI timeout: %s", e)
-            return AIOutcome(status=AIStatus.TIMEOUT, latency_ms=latency_ms, repair_attempts=repair_attempts)
+            return AIOutcome(
+                status=AIStatus.TIMEOUT,
+                provider=provider_name,
+                model=model_name,
+                latency_ms=latency_ms,
+                repair_attempts=repair_attempts,
+                warnings=[f"Request timed out after {latency_ms}ms"],
+            )
         except Exception as e:
             latency_ms = int((time.monotonic() - t_start) * 1000)
-            logger.error("AI provider error: %s: %s", type(e).__name__, e)
-            return AIOutcome(status=AIStatus.UNAVAILABLE, latency_ms=latency_ms, repair_attempts=repair_attempts, warnings=[str(e)])
+            err_msg = _format_provider_error(e, self._settings.LLM_API_KEY)
+            logger.error("AI provider error: %s: %s", type(e).__name__, err_msg)
+            return AIOutcome(
+                status=AIStatus.UNAVAILABLE,
+                provider=provider_name,
+                model=model_name,
+                latency_ms=latency_ms,
+                repair_attempts=repair_attempts,
+                warnings=[err_msg],
+            )
 
     def _call_with_retry(self, payload: Dict[str, Any]) -> str:
-        """Call provider; retry once on timeout/5xx/429."""
+        """Call provider; retry once on transient timeout/5xx/429."""
         import socket
 
         max_attempts = 2
@@ -213,13 +258,15 @@ class RealAIEngine(AIEnginePort):
             except Exception as e:
                 err_str = str(e).lower()
                 is_retryable = (
-                    "429" in err_str
-                    or "503" in err_str
+                    "503" in err_str
                     or "502" in err_str
                     or "500" in err_str
                     or "timeout" in err_str
                     or isinstance(e, (TimeoutError, socket.timeout, ConnectionError))
                 )
+                if "429" in err_str and "insufficient_quota" not in err_str and "credit_balance_exhausted" not in err_str:
+                    is_retryable = True
+
                 if is_retryable and attempt < max_attempts - 1:
                     logger.warning("AI call failed (%s), retrying after backoff...", e)
                     time.sleep(1.5)
@@ -230,7 +277,7 @@ class RealAIEngine(AIEnginePort):
 class NullAIEngine(AIEnginePort):
     """Used when LLM_PROVIDER=disabled."""
     def explain(self, ctx: AIRequestContext) -> AIOutcome:
-        return AIOutcome(status=AIStatus.DISABLED)
+        return AIOutcome(status=AIStatus.DISABLED, provider="Disabled", model="none")
 
 
 class MockAIEngine(AIEnginePort):

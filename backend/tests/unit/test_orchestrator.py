@@ -83,3 +83,20 @@ def test_pipeline_exception_handling(service):
         # Must not crash, must return valid AnalysisResult
         assert result.error_type == ErrorType.UNKNOWN.value
         assert "Critical system failure" in result.analysis_metadata.analyzer_errors[0]
+
+
+def test_valid_python_code_no_issues_detected(service):
+    # When Python code parses successfully and no static findings exist
+    service.ai_engine.explain.return_value = AIOutcome(status=AIStatus.OK, payload={})
+    req = AnalyzeRequest(
+        source_code="total = 10\nprint(total)",
+        language="python"
+    )
+    result = service.analyze(req)
+    assert result.error_type == ErrorType.NO_ISSUES_DETECTED.value
+    assert result.severity == Severity.LOW.value
+    assert result.location is None
+    assert result.summary == "No supported static issues detected"
+    assert "cannot guarantee" in result.probable_cause.lower() or "dynamic runtime" in result.probable_cause.lower()
+    assert result.corrected_code is None
+

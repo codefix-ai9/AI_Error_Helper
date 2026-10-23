@@ -38,9 +38,9 @@ def test_health_returns_ok():
     d = body["data"]
     assert d["status"] == "ok"
     assert "version" in d
-    assert "ai_provider" in d
-    assert "ai_configured" in d
-    assert "db_ok" in d
+    assert d["ai_provider"] == settings.LLM_PROVIDER
+    assert isinstance(d["ai_configured"], bool)
+    assert d["db_ok"] is True
 
 
 # ── Languages ─────────────────────────────────────────────────────────────────
@@ -60,6 +60,13 @@ def test_samples_endpoint():
     body = r.json()
     assert body["success"] is True
     assert isinstance(body["data"], list)
+    assert len(body["data"]) >= 3
+    first = body["data"][0]
+    assert "id" in first
+    assert "title" in first
+    assert "language" in first
+    assert "source_code" in first
+    assert "error_input" in first
 
 
 # ── Analyze — happy path ──────────────────────────────────────────────────────
@@ -426,3 +433,17 @@ def test_storage_failure_still_returns_result():
         assert body["data"]["analysis_metadata"]["history_saved"] is False
     finally:
         app.dependency_overrides.clear()
+
+
+def test_analyze_code_first_without_error_input():
+    r = client.post("/api/v1/analyze", json={
+        "language": "python",
+        "source_code": "def test():\n    print(undeclared_var)\n"
+    })
+    assert r.status_code == 200
+    body = r.json()
+    assert body["success"] is True
+    assert body["data"]["language"] == "python"
+    assert "analysis_id" in body["data"]
+    assert body["data"]["analysis_metadata"]["analysis_mode"] in ("hybrid", "static_only")
+

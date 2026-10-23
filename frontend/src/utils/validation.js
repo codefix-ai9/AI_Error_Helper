@@ -34,10 +34,8 @@ export function validateAnalysisInput(input = {}) {
     errors.source_code = `Source code is too large (max ${MAX_SOURCE_CHARS.toLocaleString()} characters).`;
   }
 
-  // 3. Error input non-blank validation
-  if (!input.error_input || typeof input.error_input !== 'string' || input.error_input.trim() === '') {
-    errors.error_input = 'Please provide the compiler/runtime error or observed problem.';
-  } else if (input.error_input.length > MAX_ERROR_CHARS) {
+  // 3. Error input (optional in code-first analysis)
+  if (input.error_input && typeof input.error_input === 'string' && input.error_input.length > MAX_ERROR_CHARS) {
     errors.error_input = `Error text is too large (max ${MAX_ERROR_CHARS.toLocaleString()} characters).`;
   }
 

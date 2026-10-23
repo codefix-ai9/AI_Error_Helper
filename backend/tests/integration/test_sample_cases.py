@@ -174,3 +174,58 @@ def test_sample_case_15_dependency_distribution_not_found(service):
     req = AnalyzeRequest(language=Language.PYTHON, source_code='import pkg_resources', error_input='Traceback (most recent call last):\n  File "main.py", line 1, in <module>\npkg_resources.DistributionNotFound: The \'pydantic\' distribution was not found')
     res = service.analyze(req)
     assert res.error_type == ErrorType.RUNTIME.value
+
+
+# STATIC SCOPE & UNDEFINED NAME INTEGRATION TESTS
+def test_sample_case_16_code_first_print_total(service):
+    req = AnalyzeRequest(language=Language.PYTHON, source_code="print(total)")
+    res = service.analyze(req)
+    assert res.error_type == ErrorType.NAME_REFERENCE.value
+    assert res.location is not None
+    assert res.location.line == 1
+    assert "total" in res.summary
+    assert "total" in res.explanation
+    assert any("total" in step for step in res.debugging_steps)
+
+
+def test_sample_case_17_defined_variable_not_flagged(service):
+    # Valid code with an assigned variable must return NO_ISSUES_DETECTED without error flags
+    req = AnalyzeRequest(language=Language.PYTHON, source_code="total = 10\nprint(total)")
+    res = service.analyze(req)
+    assert res.error_type == ErrorType.NO_ISSUES_DETECTED.value
+    assert res.error_type != ErrorType.NAME_REFERENCE.value
+    assert res.error_type != ErrorType.UNKNOWN.value
+    assert res.severity == "LOW"
+    assert res.location is None
+    assert "No supported static issues detected" in res.summary
+    assert res.corrected_code is None
+    # Requirement 2: Do not claim the program is fully correct or free of runtime/logical bugs
+    assert "cannot guarantee" in res.probable_cause.lower() or "runtime" in res.probable_cause.lower()
+    assert "limits of static analysis" in res.key_concept.lower() or "rice's theorem" in res.key_concept.lower()
+    assert res.quiz_question is not None
+
+
+def test_sample_case_18_function_parameter_not_flagged(service):
+    # Valid code with a function parameter must return NO_ISSUES_DETECTED
+    req = AnalyzeRequest(language=Language.PYTHON, source_code="def calc(total):\n    print(total)")
+    res = service.analyze(req)
+    assert res.error_type == ErrorType.NO_ISSUES_DETECTED.value
+    assert res.error_type != ErrorType.NAME_REFERENCE.value
+    assert res.severity == "LOW"
+    assert res.location is None
+
+
+def test_sample_case_19_imported_name_not_flagged(service):
+    # Valid code with imported names must return NO_ISSUES_DETECTED
+    req = AnalyzeRequest(language=Language.PYTHON, source_code="from math import pi\nprint(pi)")
+    res = service.analyze(req)
+    assert res.error_type == ErrorType.NO_ISSUES_DETECTED.value
+    assert res.error_type != ErrorType.NAME_REFERENCE.value
+    assert res.severity == "LOW"
+
+    req2 = AnalyzeRequest(language=Language.PYTHON, source_code="import math\nprint(math.pi)")
+    res2 = service.analyze(req2)
+    assert res2.error_type == ErrorType.NO_ISSUES_DETECTED.value
+    assert res2.error_type != ErrorType.NAME_REFERENCE.value
+    assert res2.severity == "LOW"
+

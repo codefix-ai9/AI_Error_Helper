@@ -2,6 +2,11 @@ import os
 from typing import List
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from pathlib import Path
+
+_ROOT_DIR = Path(__file__).resolve().parent.parent.parent.parent
+_ENV_FILE = _ROOT_DIR / ".env"
+
 class Settings(BaseSettings):
     LLM_PROVIDER: str = "mock"
     LLM_API_KEY: str = ""
@@ -16,7 +21,11 @@ class Settings(BaseSettings):
     DB_PATH: str = "sqlite:///./data/app.db"
     VITE_API_BASE_URL: str = "http://localhost:8000"
 
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_file=(_ENV_FILE, ".env"),
+        env_file_encoding="utf-8",
+        extra="ignore"
+    )
 
     @property
     def cors_origin_list(self) -> List[str]:

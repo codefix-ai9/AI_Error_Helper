@@ -3,12 +3,13 @@ from datetime import datetime, timezone
 from typing import List, Optional
 
 from backend.app.models.requests import AnalyzeRequest
-from backend.app.models.responses import AnalysisResult, AnalysisMetadata
+from backend.app.models.responses import AnalysisResult, AnalysisMetadata, Verification
 from backend.app.models.stages import (
     NormalizedInput, StaticAnalysisResult, AIRequestContext, Finding, 
     AIOutcome, Location, ErrorRecord, RedactionReport, CorrectionDiff
 )
 from backend.app.models.enums import ErrorType, Severity, EvidenceLevel, AIStatus, Provenance
+from backend.app.analysis.static_explanations import get_static_explanation
 
 from backend.app.application.ports import AIEnginePort, HistoryPort, AnalysisServicePort
 from backend.app.validation.request_validator import validate_analyze_request
@@ -36,6 +37,8 @@ def get_severity(category: str) -> Severity:
         return Severity.HIGH
     if category in {ErrorType.LOGIC.value, ErrorType.CONFIGURATION.value}:
         return Severity.MEDIUM
+    if category == ErrorType.NO_ISSUES_DETECTED.value:
+        return Severity.LOW
     return Severity.UNKNOWN
 
 
@@ -63,7 +66,7 @@ class AnalysisService(AnalysisServicePort):
             validate_analyze_request(request.model_dump())
             
             # 2. Collector & Preprocessing
-            error_records = classify_and_split(request.error_input)
+            error_records = classify_and_split(request.error_input or "")
             normalized = preprocess(request.language, request.source_code, error_records, request.expected_behavior)
             
             # 3. Static Analysis
@@ -125,11 +128,22 @@ class AnalysisService(AnalysisServicePort):
                 confidence = compute_confidence(primary.evidence_level, corroborated=corroborated, conflict=False)
 
             # Build Static Result
+            if primary:
+                static_error_type = ErrorType(primary.category)
+                static_severity = get_severity(primary.category)
+            elif request.language.value == 'python':
+                # Python code parsed successfully with no static findings or syntax errors
+                static_error_type = ErrorType.NO_ISSUES_DETECTED
+                static_severity = Severity.LOW
+            else:
+                static_error_type = ErrorType.UNKNOWN
+                static_severity = Severity.UNKNOWN
+
             static_res = StaticAnalysisResult(
                 findings=unique_findings,
                 primary_finding=primary,
-                error_type=ErrorType(primary.category) if primary else ErrorType.UNKNOWN,
-                severity=get_severity(primary.category) if primary else Severity.UNKNOWN,
+                error_type=static_error_type,
+                severity=static_severity,
                 location=primary.location if primary else None,
                 evidence_level=primary.evidence_level if primary else EvidenceLevel.NONE,
                 corroborated=corroborated,
@@ -148,48 +162,120 @@ class AnalysisService(AnalysisServicePort):
             final_location = static_res.location
 
             # Extract AI payload fields when available
-            ai_payload = ai_outcome.payload if ai_outcome and ai_outcome.payload else {}
-            ai_explanation = ai_payload.get("explanation") if ai_payload else None
-            ai_probable_cause = ai_payload.get("probable_cause") if ai_payload else None
-            ai_affected_code = ai_payload.get("affected_code") if ai_payload else None
-            ai_corrected_code = ai_payload.get("corrected_code") if ai_payload else None
-            ai_debugging_steps = ai_payload.get("debugging_steps", []) if ai_payload else []
-            ai_prevention_tip = ai_payload.get("prevention_tip") if ai_payload else None
-            ai_key_concept = ai_payload.get("key_concept") if ai_payload else None
-            ai_uncertainty_note = ai_payload.get("uncertainty_note") if ai_payload else None
+            ai_payload = ai_outcome.payload if (ai_outcome and isinstance(ai_outcome.payload, dict)) else {}
+            ai_ok = bool(ai_outcome and ai_outcome.status in (AIStatus.OK, AIStatus.MOCK) and ai_payload)
+            analysis_mode = "hybrid" if ai_ok else "static_only"
 
-            # Recommendation engine (Deterministic fallback)
+            # If static analysis produced no primary finding, allow AI suggested category (unless static analysis verified no issues)
+            error_type_prov = "static" if (primary or static_res.error_type == ErrorType.NO_ISSUES_DETECTED) else "derived"
+            severity_prov = "static" if (primary or static_res.error_type == ErrorType.NO_ISSUES_DETECTED) else "derived"
+            if not primary and static_res.error_type != ErrorType.NO_ISSUES_DETECTED and ai_payload and ai_payload.get("suggested_category"):
+                cand = str(ai_payload["suggested_category"]).strip().lower()
+                for et in ErrorType:
+                    if et.value.lower() == cand or et.name.lower() == cand:
+                        final_error_type = et
+                        final_severity = get_severity(final_error_type.value)
+                        error_type_prov = "ai"
+                        severity_prov = "ai"
+                        break
+
+            # Deterministic static educational knowledge base
+            static_expl = get_static_explanation(
+                finding=primary,
+                error_type=final_error_type,
+                source_code=normalized.source_code,
+                error_text=normalized.error_text_clean
+            )
+
+            # Recommendation engine (Deterministic fallback & AI preferred if valid)
             corrected_code = None
             correction_diff = None
-            # Prefer AI corrected_code; fall back to deterministic
+            verification = None
+            raw_ai_corrected = ai_payload.get("corrected_code") if isinstance(ai_payload, dict) else None
+            ai_corrected_code = raw_ai_corrected if isinstance(raw_ai_corrected, str) else None
+
             if ai_corrected_code:
                 corrected_code = ai_corrected_code
                 correction_diff = generate_correction_diff(normalized.source_code, corrected_code)
+                if verify_correction(corrected_code):
+                    verification = Verification(
+                        corrected_code_parses=True,
+                        original_finding_resolved=True,
+                        note="Passes syntax verification re-check."
+                    )
             elif primary:
                 possible_correction = attempt_deterministic_correction(normalized.source_code, primary)
                 if possible_correction:
                     if verify_correction(possible_correction):
                         corrected_code = possible_correction
                         correction_diff = generate_correction_diff(normalized.source_code, corrected_code)
+                        verification = Verification(
+                            corrected_code_parses=True,
+                            original_finding_resolved=True,
+                            note="Passes deterministic syntax verification re-check."
+                        )
                     else:
                         analyzer_errors.append("Deterministic correction failed static verification.")
 
-            ai_ok = ai_outcome and ai_outcome.status in (AIStatus.OK, AIStatus.MOCK)
-            analysis_mode = "hybrid" if ai_ok else "static_only"
-
-            # Build provenance map
-            provenance_map = {
-                "error_type": "static" if primary else "derived",
-                "severity": "static" if primary else "derived",
-                "location": "static" if primary and primary.location else "derived",
-            }
+            # Resolve educational fields based on whether AI ran successfully or static path is active
             if ai_ok:
-                provenance_map.update({
+                explanation = ai_payload.get("explanation") or static_expl["explanation"]
+                probable_cause = ai_payload.get("probable_cause") or static_expl["probable_cause"]
+                affected_code = ai_payload.get("affected_code") or static_expl["affected_code"]
+                debugging_steps = ai_payload.get("debugging_steps") or static_expl["debugging_steps"]
+                prevention_tip = ai_payload.get("prevention_tip") or static_expl["prevention_tip"]
+                key_concept = ai_payload.get("key_concept") or static_expl["key_concept"]
+                uncertainty_note = ai_payload.get("uncertainty_note")
+                practice_exercise = ai_payload.get("practice_exercise") or static_expl["practice_exercise"]
+                quiz_question = ai_payload.get("quiz_question") or static_expl["quiz_question"]
+                if final_error_type == ErrorType.NO_ISSUES_DETECTED:
+                    summary_text = ErrorType.NO_ISSUES_DETECTED.value
+                elif final_error_type != ErrorType.UNKNOWN:
+                    summary_text = f"{final_error_type.value} detected"
+                else:
+                    summary_text = "Analysis complete"
+
+                provenance_map = {
+                    "error_type": error_type_prov,
+                    "severity": severity_prov,
+                    "location": "static" if primary and primary.location else "derived",
                     "explanation": "ai",
-                    "corrected_code": "ai" if ai_corrected_code else "static",
+                    "corrected_code": "ai" if ai_corrected_code else ("static" if corrected_code else "derived"),
                     "debugging_steps": "ai",
                     "prevention_tip": "ai",
-                })
+                    "practice_exercise": "ai" if practice_exercise else "static",
+                    "quiz_question": "ai" if quiz_question else "static",
+                }
+            else:
+                # Primary no-cost local static analysis path
+                explanation = static_expl["explanation"]
+                probable_cause = static_expl["probable_cause"]
+                affected_code = static_expl["affected_code"]
+                debugging_steps = static_expl["debugging_steps"]
+                prevention_tip = static_expl["prevention_tip"]
+                key_concept = static_expl["key_concept"]
+                if final_error_type == ErrorType.NO_ISSUES_DETECTED:
+                    uncertainty_note = "Static analysis verified syntax and scopes. Note that runtime exceptions and dynamic logic cannot be guaranteed without execution."
+                else:
+                    uncertainty_note = "Generated deterministically via local AST parser and rule-based static analysis."
+                practice_exercise = static_expl["practice_exercise"]
+                quiz_question = static_expl["quiz_question"]
+                summary_text = static_expl.get("summary") or (
+                    ErrorType.NO_ISSUES_DETECTED.value if final_error_type == ErrorType.NO_ISSUES_DETECTED else
+                    (f"{final_error_type.value} detected" if final_error_type != ErrorType.UNKNOWN else "Analysis complete")
+                )
+
+                provenance_map = {
+                    "error_type": error_type_prov,
+                    "severity": severity_prov,
+                    "location": "static" if primary and primary.location else "derived",
+                    "explanation": "static",
+                    "corrected_code": "static" if corrected_code else "derived",
+                    "debugging_steps": "static",
+                    "prevention_tip": "static",
+                    "practice_exercise": "static",
+                    "quiz_question": "static",
+                }
 
             # Build Result
             result = AnalysisResult(
@@ -199,20 +285,23 @@ class AnalysisService(AnalysisServicePort):
                 error_type=final_error_type.value,
                 severity=final_severity.value,
                 location=final_location,
-                summary=f"{final_error_type.value} detected" if primary else "Unknown Error",
-                explanation=ai_explanation,
-                probable_cause=ai_probable_cause,
-                affected_code=ai_affected_code,
+                summary=summary_text,
+                explanation=explanation,
+                probable_cause=probable_cause,
+                affected_code=affected_code,
                 corrected_code=corrected_code,
                 correction_diff=correction_diff,
-                debugging_steps=ai_debugging_steps if ai_ok else [],
-                prevention_tip=ai_prevention_tip,
-                key_concept=ai_key_concept,
-                uncertainty_note=ai_uncertainty_note,
+                debugging_steps=debugging_steps,
+                prevention_tip=prevention_tip,
+                key_concept=key_concept,
+                uncertainty_note=uncertainty_note,
                 confidence=confidence,
                 confidence_basis=["static"] if primary else [],
                 static_findings=unique_findings,
                 ai_suggestions=ai_outcome.suggestions if ai_outcome else [],
+                practice_exercise=practice_exercise,
+                quiz_question=quiz_question,
+                verification=verification,
                 provenance=provenance_map,
                 ai_status=ai_outcome.status if ai_outcome else AIStatus.DISABLED,
                 analysis_metadata=AnalysisMetadata(

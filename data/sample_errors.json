@@ -1,0 +1,40 @@
+[
+  {
+    "id": "sample-py-1",
+    "title": "Python: NameError (undefined total)",
+    "language": "python",
+    "source_code": "def calculate():\n    print(total)\n    total = 10\n",
+    "error_input": "Traceback (most recent call last):\n  File 'main.py', line 2, in calculate\nNameError: name 'total' is not defined",
+    "fixtureKey": "python_name_error"
+  },
+  {
+    "id": "sample-js-1",
+    "title": "JavaScript: TypeError (null object method)",
+    "language": "javascript",
+    "source_code": "function formatUser(user) {\n  return user.toLowerCase();\n}\nformatUser(null);",
+    "error_input": "TypeError: user.toLowerCase is not a function at formatUser (app.js:2:15)",
+    "fixtureKey": "javascript_type_error"
+  },
+  {
+    "id": "sample-py-2",
+    "title": "Python: SyntaxError (missing colon)",
+    "language": "python",
+    "source_code": "x = 15\nif x > 10\n    print(\"greater\")\n",
+    "error_input": "  File \"app.py\", line 2\n    if x > 10\n            ^\nSyntaxError: expected ':'",
+    "fixtureKey": "syntax_error_fallback"
+  },
+  {
+    "id": "sample-java-1",
+    "title": "Java: NullPointerException",
+    "language": "java",
+    "source_code": "public class UserManager {\n    public static void main(String[] args) {\n        String name = null;\n        System.out.println(name.length());\n    }\n}",
+    "error_input": "Exception in thread \"main\" java.lang.NullPointerException: Cannot invoke \"String.length()\" because \"name\" is null\n\tat UserManager.main(UserManager.java:4)"
+  },
+  {
+    "id": "py-sample-avg",
+    "title": "Python: Undefined Variable (tottal typo)",
+    "language": "python",
+    "source_code": "def calculate_average(numbers):\n    total = sum(numbers)\n    return tottal / len(numbers)\n",
+    "error_input": "NameError: name 'tottal' is not defined"
+  }
+]

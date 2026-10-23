@@ -22,16 +22,12 @@ def validate_analyze_request(data: Any) -> Any:
     if 'source_code' not in data or not data['source_code'].strip():
         raise ValidationException("Please provide the source code before analysis.", [ErrorDetail(field="source_code", message="Missing")])
         
-    # error_input non-blank
-    if 'error_input' not in data or not data['error_input'].strip():
-        raise ValidationException("Please provide the compiler/runtime error or observed problem.", [ErrorDetail(field="error_input", message="Missing")])
-        
     # max source size
     if len(data['source_code']) > settings.MAX_SOURCE_CHARS:
         raise ValidationException(f"Source code is too large (max {settings.MAX_SOURCE_CHARS:,} characters).", [ErrorDetail(field="source_code", message="Too large")])
-        
-    # max error size
-    if len(data['error_input']) > settings.MAX_ERROR_CHARS:
+
+    # max error size (if provided)
+    if data.get('error_input') and len(data['error_input']) > settings.MAX_ERROR_CHARS:
         raise ValidationException(f"Error text is too large (max {settings.MAX_ERROR_CHARS:,} characters).", [ErrorDetail(field="error_input", message="Too large")])
         
     return data

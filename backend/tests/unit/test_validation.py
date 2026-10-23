@@ -18,10 +18,13 @@ def test_validation_source_code_blank():
         validate_analyze_request({"language": "python", "source_code": "   \n", "error_input": "error"})
     assert exc.value.message == "Please provide the source code before analysis."
 
-def test_validation_error_input_blank():
-    with pytest.raises(ValidationException) as exc:
-        validate_analyze_request({"language": "python", "source_code": "print(1)", "error_input": ""})
-    assert exc.value.message == "Please provide the compiler/runtime error or observed problem."
+def test_validation_error_input_blank_allowed():
+    res = validate_analyze_request({"language": "python", "source_code": "print(1)", "error_input": ""})
+    assert res["language"] == "python"
+
+def test_validation_error_input_omitted_allowed():
+    res = validate_analyze_request({"language": "python", "source_code": "print(1)"})
+    assert res["source_code"] == "print(1)"
 
 def test_validation_max_source_size():
     with pytest.raises(ValidationException) as exc:

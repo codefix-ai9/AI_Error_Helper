@@ -31,7 +31,7 @@ export function CodeInput({ value = '', onChange, error, disabled = false }) {
     <div className={`code-input-container ${error ? 'has-error' : ''}`}>
       <div className="input-toolbar">
         <label htmlFor="source-code-editor" className="input-label">
-          Source Code <span className="required-star">*</span>
+          Code Editor / Paste Your Code <span className="required-star">*</span>
         </label>
         <span className={`char-counter ${isOverLimit ? 'limit-exceeded' : isNearLimit ? 'limit-warning' : ''}`}>
           {charCount.toLocaleString()} / {MAX_SOURCE_CHARS.toLocaleString()} chars

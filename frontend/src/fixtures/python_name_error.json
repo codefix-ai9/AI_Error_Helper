@@ -61,6 +61,8 @@
       "provenance": "ai"
     }
   ],
+  "practice_exercise": "Try initializing 'total = 0' at the top of your function before running your calculations.",
+  "quiz_question": "When does Python raise a NameError?\n(A) When an undefined variable is evaluated\n(B) When a function returns None\n(C) On syntax error\nAnswer: (A) When evaluating an identifier not found in local or global namespaces.",
   "verification": {
     "corrected_code_parses": true,
     "original_finding_resolved": true,

@@ -16,3 +16,5 @@ class AIExplanation(BaseModel):
     key_concept: str
     uncertainty_note: str
     suggested_category: Optional[str] = None  # Only used when static result is Unknown
+    practice_exercise: Optional[str] = None
+    quiz_question: Optional[str] = None

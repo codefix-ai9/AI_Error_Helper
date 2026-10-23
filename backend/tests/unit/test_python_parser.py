@@ -91,3 +91,42 @@ def test_traceback_parser_internal_failure():
         assert len(errors) == 1
         assert "Mocked internal failure" in errors[0]
         assert "traceback_parser internal error" in errors[0]
+
+
+def test_ast_parser_undefined_identifier_print_total():
+    source = "print(total)"
+    finding, errors = parse_ast_for_errors(source)
+    assert len(errors) == 0
+    assert finding is not None
+    assert finding.category == "Name / Reference"
+    assert finding.rule_id == "PY_STATIC_NAME_UNDEFINED"
+    assert "name 'total' is not defined" in finding.message
+    assert finding.location.line == 1
+    assert finding.location.column == 6
+
+
+def test_ast_parser_defined_variable():
+    source = "total = 10\nprint(total)"
+    finding, errors = parse_ast_for_errors(source)
+    assert len(errors) == 0
+    assert finding is None
+
+
+def test_ast_parser_function_parameter():
+    source = "def calc(total):\n    print(total)"
+    finding, errors = parse_ast_for_errors(source)
+    assert len(errors) == 0
+    assert finding is None
+
+
+def test_ast_parser_imported_name():
+    source1 = "from math import pi\nprint(pi)"
+    finding1, errors1 = parse_ast_for_errors(source1)
+    assert len(errors1) == 0
+    assert finding1 is None
+
+    source2 = "import math\nprint(math.pi)"
+    finding2, errors2 = parse_ast_for_errors(source2)
+    assert len(errors2) == 0
+    assert finding2 is None
+

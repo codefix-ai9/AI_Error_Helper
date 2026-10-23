@@ -208,23 +208,28 @@ export function App() {
               )}
             </div>
 
-            {/* Two-pane input grid */}
-            <div className="input-panes-grid">
-              <div className="input-pane">
-                <CodeInput
-                  value={sourceCode}
-                  onChange={(val) => {
-                    setSourceCode(val);
-                    if (validationErrors.source_code) {
-                      setValidationErrors(prev => ({ ...prev, source_code: undefined }));
-                    }
-                  }}
-                  error={validationErrors.source_code}
-                  disabled={loading}
-                />
-              </div>
+            {/* Primary Required Input: Code Editor */}
+            <div className="input-pane code-first-pane">
+              <CodeInput
+                value={sourceCode}
+                onChange={(val) => {
+                  setSourceCode(val);
+                  if (validationErrors.source_code) {
+                    setValidationErrors(prev => ({ ...prev, source_code: undefined }));
+                  }
+                }}
+                error={validationErrors.source_code}
+                disabled={loading}
+              />
+            </div>
 
-              <div className="input-pane">
+            {/* Optional Context (Error Message, Traceback, or Expected Behavior) */}
+            <details className="optional-context-accordion" open>
+              <summary className="optional-context-summary">
+                <span>➕ Optional Context (Compiler / Runtime Error or Expected Behavior)</span>
+                <span className="optional-tag">Optional</span>
+              </summary>
+              <div className="optional-context-content">
                 <ErrorInput
                   value={errorInput}
                   onChange={(val) => {
@@ -252,7 +257,7 @@ export function App() {
                   />
                 </div>
               </div>
-            </div>
+            </details>
 
             {/* Submit / Action Bar */}
             <div className="analyze-action-bar">
@@ -262,6 +267,7 @@ export function App() {
                 className="btn-primary-analyze"
                 onClick={handleAnalyze}
                 disabled={loading}
+                aria-label="Run Hybrid Analysis / Analyze Code"
               >
                 {loading ? (
                   <>
@@ -269,7 +275,7 @@ export function App() {
                     Analyzing Diagnostics...
                   </>
                 ) : (
-                  <>🔍 Run Hybrid Analysis</>
+                  <>🔍 Analyze Code</>
                 )}
               </button>
 

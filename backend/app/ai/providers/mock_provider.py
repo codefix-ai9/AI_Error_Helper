@@ -202,6 +202,43 @@ _CANNED: Dict[str, dict] = {
         "uncertainty_note": "This is a best-effort explanation — the error type is unconfirmed.",
         "suggested_category": None,
     },
+    "No supported static issues detected": {
+        "explanation": (
+            "The Python source code parsed successfully into a valid Abstract Syntax Tree (AST), "
+            "and no syntax errors, indentation discrepancies, undefined identifiers, or supported "
+            "static antipatterns were detected."
+        ),
+        "probable_cause": (
+            "No static issues detected. Note: Static analysis verifies syntax, scope, and rule patterns, "
+            "but cannot guarantee the absence of dynamic runtime exceptions, edge cases, or logical bugs "
+            "during execution with arbitrary inputs."
+        ),
+        "affected_code": None,
+        "corrected_code": None,
+        "debugging_steps": [
+            "Execute the program with typical and edge-case inputs to verify runtime behavior.",
+            "Write automated unit tests (e.g., using pytest or unittest) to validate logical correctness.",
+            "Use defensive assertions and type hints (PEP 484) to catch potential contract mismatches early.",
+        ],
+        "prevention_tip": (
+            "Complement static analysis with thorough automated unit testing and runtime assertions; "
+            "static analysis cannot decide all runtime properties (Rice's Theorem)."
+        ),
+        "key_concept": "Limits of Static Analysis and Decidability (Rice's Theorem)",
+        "uncertainty_note": "Static analysis verified syntax and scope rules; runtime behavior depends on input data.",
+        "suggested_category": None,
+        "practice_exercise": (
+            "Write a unit test with assert statements to verify the output of your code against expected results."
+        ),
+        "quiz_question": (
+            "Can static code analysis guarantee that a syntactically valid program contains no runtime or logical errors?\n"
+            "A) Yes, if AST parsing succeeds, the program is mathematically guaranteed bug-free\n"
+            "B) No, static analysis cannot anticipate all dynamic inputs, external state, or logical correctness\n"
+            "C) Yes, static linters replace the need for test suites\n"
+            "D) Only in compiled languages\n"
+            "Answer: B"
+        ),
+    },
 }
 
 _DEFAULT_CANNED = _CANNED["Unknown / Requires Review"]
@@ -222,13 +259,28 @@ class MockProvider:
         error_type = payload.get("detected_category", "Unknown / Requires Review")
         canned = _CANNED.get(error_type, _DEFAULT_CANNED).copy()
 
+        canned = dict(canned)
+        # Ensure presentation workflow fields are present
+        if "practice_exercise" not in canned or not canned["practice_exercise"]:
+            canned["practice_exercise"] = (
+                f"Practice Challenge: Write a 2-line code example that isolates and properly handles "
+                f"the condition causing '{error_type}'."
+            )
+        if "quiz_question" not in canned or not canned["quiz_question"]:
+            canned["quiz_question"] = (
+                f"Quick Quiz: What is the most effective first step when diagnosing a {error_type}?\n"
+                f"(A) Randomly edit lines\n"
+                f"(B) Check the exact line number, traceback, and inspect variable values\n"
+                f"(C) Disable compiler warnings\n"
+                f"Answer: (B) Inspect the error traceback and variable values at the failing line."
+            )
+
         # If source code is provided, try to use a real snippet for affected_code
         source = payload.get("source_code", "")
         if source:
             # Use first non-empty line of source as affected_code placeholder
             for line in source.splitlines():
                 if line.strip():
-                    canned = dict(canned)
                     canned["affected_code"] = None  # keep null — safe default
                     break
 

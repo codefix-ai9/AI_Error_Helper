@@ -36,5 +36,7 @@ Return ONLY valid JSON matching this schema (no markdown fences, no extra keys):
   "prevention_tip": "string",
   "key_concept": "string",
   "uncertainty_note": "string",
-  "suggested_category": "string or null — only fill when error_type is 'Unknown / Requires Review'"
+  "suggested_category": "string or null — only fill when error_type is 'Unknown / Requires Review'",
+  "practice_exercise": "string or null — a brief hands-on challenge to practice avoiding this error",
+  "quiz_question": "string or null — a fun quick quiz question with answer to test understanding"
 }

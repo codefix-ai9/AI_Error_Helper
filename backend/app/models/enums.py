@@ -15,6 +15,7 @@ class ErrorType(str, Enum):
     CONFIGURATION = "Configuration"
     INDENTATION = "Indentation"
     IMPORT = "Import"
+    NO_ISSUES_DETECTED = "No supported static issues detected"
     UNKNOWN = "Unknown / Requires Review"
 
 class Severity(str, Enum):
