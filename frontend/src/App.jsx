@@ -313,6 +313,7 @@ export function App() {
             {analysisResult && (
               <ResultPanel
                 result={analysisResult}
+                sourceCode={sourceCode}
                 onClose={() => setAnalysisResult(null)}
               />
             )}

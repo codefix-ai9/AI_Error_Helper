@@ -192,4 +192,77 @@ describe('ResultPanel', () => {
     fireEvent.click(closeBtn);
     expect(onClose).toHaveBeenCalled();
   });
+
+  it('renders STATIC ANALYSIS MODE badge when in static_only mode', () => {
+    const staticResult = {
+      ...mockResult,
+      ai_status: 'unavailable',
+      analysis_metadata: {
+        ...mockResult.analysis_metadata,
+        analysis_mode: 'static_only',
+        configured_provider: 'openai',
+        actual_provider: 'Static Analysis Engine'
+      }
+    };
+    render(<ResultPanel result={staticResult} />);
+    expect(screen.getByTestId('badge-static-mode')).toBeDefined();
+    expect(screen.getByText('🔒 STATIC ANALYSIS MODE')).toBeDefined();
+    expect(screen.getByText('Configured Provider:')).toBeDefined();
+    expect(screen.getAllByText('openai').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText('Static Analysis Engine')).toBeDefined();
+  });
+
+  it('renders quota exhaustion message in AIUnavailableBanner when credits are exhausted', () => {
+    const quotaResult = {
+      ...mockResult,
+      ai_status: 'unavailable',
+      analysis_metadata: {
+        ...mockResult.analysis_metadata,
+        analysis_mode: 'static_only',
+        configured_provider: 'openai',
+        warnings: ['RateLimitError: Quota or credit balance exhausted for AI provider. Local static analysis fallback active.']
+      }
+    };
+    render(<ResultPanel result={quotaResult} />);
+    expect(screen.getByText(/AI assistance is unavailable due to exhausted provider quota\/credits/)).toBeDefined();
+    expect(screen.getByText(/Core static analysis and compiler findings remain 100% active/)).toBeDefined();
+  });
+
+  it('renders fragment correction heading and badge for snippet suggestions', () => {
+    const fragmentResult = {
+      ...mockResult,
+      correction_scope: 'fragment',
+      affected_code: 'print(total)',
+      corrected_code: 'print(total_count)'
+    };
+    render(<ResultPanel result={fragmentResult} />);
+    expect(screen.getByText('Suggested Code Fragment (Single-Line / Snippet)')).toBeDefined();
+    expect(screen.getByText('FRAGMENT SUGGESTION')).toBeDefined();
+  });
+
+  it('renders full program correction heading and badge for complete programs', () => {
+    const fullResult = {
+      ...mockResult,
+      correction_scope: 'full_program',
+      source_code: 'x = 1\ny = 2\n',
+      corrected_code: 'x = 1\ny = 3\n'
+    };
+    render(<ResultPanel result={fullResult} />);
+    expect(screen.getByText('Suggested Complete Program')).toBeDefined();
+    expect(screen.getByText('FULL PROGRAM')).toBeDefined();
+  });
+
+  it('renders syntax unverified status card when verification fails', () => {
+    const unverifiedResult = {
+      ...mockResult,
+      verification: {
+        corrected_code_parses: false,
+        original_finding_resolved: false,
+        note: 'Suggestion requires review: Syntax validation could not be confirmed.'
+      }
+    };
+    render(<ResultPanel result={unverifiedResult} />);
+    expect(screen.getByText(/Suggestion Requires Review: Syntax check unverified/)).toBeDefined();
+    expect(screen.getByText('Suggestion requires review: Syntax validation could not be confirmed.')).toBeDefined();
+  });
 });

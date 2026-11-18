@@ -71,6 +71,8 @@ class CorrectionDiff(BaseModel):
     changed_lines_before: List[int] = Field(default_factory=list)
     changed_lines_after: List[int] = Field(default_factory=list)
     unified: str = ""
+    scope: Optional[str] = None
+    base_line: Optional[int] = None
 
 class Recommendation(BaseModel):
     error_type: ErrorType

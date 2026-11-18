@@ -12,7 +12,7 @@ import { exportAsJSON, exportAsPlainText } from '../utils/export';
  *   onClose?: () => void
  * }} props
  */
-export function ResultPanel({ result, onClose }) {
+export function ResultPanel({ result, sourceCode = '', onClose }) {
   const [copied, setCopied] = useState(false);
   const [showQuizAnswer, setShowQuizAnswer] = useState(false);
 
@@ -30,7 +30,9 @@ export function ResultPanel({ result, onClose }) {
     probable_cause,
     affected_code,
     corrected_code,
+    correction_scope,
     correction_diff,
+    source_code: resultSourceCode,
     debugging_steps = [],
     prevention_tip,
     key_concept,
@@ -43,6 +45,28 @@ export function ResultPanel({ result, onClose }) {
     ai_status = 'ok',
     analysis_metadata = {}
   } = result;
+
+  const effectiveSourceCode = resultSourceCode || sourceCode || '';
+
+  // Determine if correction is fragment or full program
+  const isFragment = correction_scope === 'fragment'
+    || correction_diff?.scope === 'fragment'
+    || (
+      corrected_code
+      && (
+        (effectiveSourceCode && effectiveSourceCode.split('\n').length > 1 && corrected_code.split('\n').length === 1)
+        || (affected_code && corrected_code.trim() === affected_code.trim())
+        || (affected_code && !corrected_code.includes('\n') && affected_code.includes(corrected_code.trim()))
+      )
+    );
+  const effectiveScope = isFragment ? 'fragment' : 'full_program';
+
+  const diffOriginal = isFragment
+    ? (affected_code || (effectiveSourceCode && location?.line ? effectiveSourceCode.split('\n')[location.line - 1] : ''))
+    : (effectiveSourceCode || affected_code || '');
+
+  const isStaticMode = analysis_metadata?.analysis_mode === 'static_only'
+    || ['disabled', 'unavailable', 'timeout', 'invalid_response'].includes(ai_status);
 
   const handleCopySummary = async () => {
     const success = await copyToClipboard(
@@ -73,6 +97,11 @@ export function ResultPanel({ result, onClose }) {
           {ai_status === 'mock' && (
             <span className="badge-mock-indicator">
               ⚡ MOCK MODE (Simulated AI)
+            </span>
+          )}
+          {isStaticMode && (
+            <span className="badge-static-mode-indicator" data-testid="badge-static-mode">
+              🔒 STATIC ANALYSIS MODE
             </span>
           )}
         </div>
@@ -118,6 +147,7 @@ export function ResultPanel({ result, onClose }) {
       <AIUnavailableBanner
         aiStatus={ai_status}
         provider={analysis_metadata?.provider}
+        configuredProvider={analysis_metadata?.configured_provider}
         warnings={analysis_metadata?.warnings}
       />
 
@@ -258,29 +288,43 @@ export function ResultPanel({ result, onClose }) {
 
       {/* 6. Suggested Correction + Diff View + Verification Note */}
       {corrected_code && (
-        <div className="result-section correction-section">
+        <div className="result-section correction-section" data-testid="correction-section">
           <div className="section-header">
             <div className="section-title-wrap">
               <span className="section-icon">🛠️</span>
-              <h3 className="section-title">Suggested Correction</h3>
+              <h3 className="section-title">
+                {isFragment ? 'Suggested Code Fragment (Single-Line / Snippet)' : 'Suggested Complete Program'}
+              </h3>
             </div>
-            <ProvenanceBadge provenance={provenance.corrected_code || 'ai'} />
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <span
+                className={`badge-scope-indicator ${isFragment ? 'scope-fragment' : 'scope-full'}`}
+                data-testid="badge-correction-scope"
+              >
+                {isFragment ? 'FRAGMENT SUGGESTION' : 'FULL PROGRAM'}
+              </span>
+              <ProvenanceBadge provenance={provenance.corrected_code || 'ai'} />
+            </div>
           </div>
 
           <DiffView
-            originalCode={affected_code || ''}
+            originalCode={diffOriginal}
             correctedCode={corrected_code}
             diffData={correction_diff}
+            scope={effectiveScope}
+            baseLine={location?.line || 1}
           />
 
           {verification && (
-            <div className="verification-card">
+            <div className="verification-card" data-testid="verification-card">
               <div className="verification-status">
                 <span className="verification-icon">
                   {verification.corrected_code_parses ? '✅' : '⚠️'}
                 </span>
                 <span className="verification-title">
-                  Syntax Validation: {verification.corrected_code_parses ? 'Passes static re-check' : 'Syntax check pending'}
+                  {verification.corrected_code_parses
+                    ? 'Syntax Validation: Passes static re-check (does not guarantee runtime or logical correctness)'
+                    : 'Suggestion Requires Review: Syntax check unverified'}
                 </span>
               </div>
               <p className="verification-note">{verification.note}</p>
@@ -416,7 +460,8 @@ export function ResultPanel({ result, onClose }) {
           <span>Mode: <code>{analysis_metadata.analysis_mode || 'hybrid'}</code></span>
           <span>Latency: <code>{analysis_metadata.ai_latency_ms ?? 0}ms</code></span>
           <span>Pipeline: <code>v{analysis_metadata.pipeline_version || '1.0'}</code></span>
-          <span>Provider: <code>{analysis_metadata.provider || (ai_status === 'mock' ? 'mock' : 'unavailable')}</code></span>
+          <span>Configured Provider: <code>{analysis_metadata.configured_provider || analysis_metadata.provider || (ai_status === 'mock' ? 'mock' : 'none')}</code></span>
+          <span>Analysis Engine: <code>{analysis_metadata.actual_provider || (isStaticMode ? 'Static Analysis Engine' : (analysis_metadata.provider || 'Static Analysis Engine'))}</code></span>
           <span>Model: <code>{analysis_metadata.model || (ai_status === 'mock' ? 'canned' : 'none')}</code></span>
         </footer>
       )}

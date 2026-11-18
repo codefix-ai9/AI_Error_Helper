@@ -132,6 +132,8 @@ def _sanitize_error(msg: str, api_key: str = "") -> str:
         msg = msg.replace(api_key, "<REDACTED_API_KEY>")
     import re
     msg = re.sub(r'sk-[a-zA-Z0-9_\-]{10,}', '<REDACTED_API_KEY>', msg)
+    msg = re.sub(r'Bearer\s+[a-zA-Z0-9_\-\.]+', 'Bearer <REDACTED_TOKEN>', msg)
+    msg = re.sub(r'(api[-_]?key|authorization)\s*[:=]\s*[^\s,]+', r'\1: <REDACTED>', msg, flags=re.IGNORECASE)
     return msg
 
 
@@ -147,7 +149,14 @@ def _format_provider_error(e: Exception, api_key: str = "") -> str:
         msg = str(e.message)
     else:
         msg = str(e)
-    formatted = f"{err_type}: {msg}" if msg else err_type
+
+    lower_msg = (msg or "").lower()
+    lower_e = str(e).lower()
+    if any(q in lower_msg or q in lower_e for q in ["insufficient_quota", "credit_balance_exhausted", "exceeded your current quota", "quota"]):
+        formatted = f"{err_type}: Quota or credit balance exhausted for AI provider. Local static analysis fallback active."
+    else:
+        formatted = f"{err_type}: {msg}" if msg else err_type
+
     return _sanitize_error(formatted, api_key)
 
 

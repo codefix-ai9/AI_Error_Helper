@@ -20,7 +20,12 @@ from backend.app.collector.collector import classify_and_split
 from backend.app.analysis.languages.python.ast_parser import parse_ast_for_errors
 from backend.app.analysis.languages.python.traceback_parser import parse_traceback
 from backend.app.analysis.rules.engine import RuleEngine, load_rules, compute_confidence
-from backend.app.analysis.recommendation import attempt_deterministic_correction, verify_correction, generate_correction_diff
+from backend.app.analysis.recommendation import (
+    attempt_deterministic_correction,
+    verify_correction,
+    generate_correction_diff,
+    classify_correction_scope,
+)
 
 
 def get_severity(category: str) -> Severity:
@@ -51,9 +56,17 @@ def determine_input_signal(finding: Finding) -> str:
 
 
 class AnalysisService(AnalysisServicePort):
-    def __init__(self, ai_engine: AIEnginePort, history: HistoryPort):
+    def __init__(self, ai_engine: AIEnginePort, history: HistoryPort, configured_provider: Optional[str] = None):
         self.ai_engine = ai_engine
         self.history = history
+        if configured_provider is not None:
+            self.configured_provider = configured_provider
+        else:
+            try:
+                from backend.app.core.config import settings
+                self.configured_provider = getattr(settings, "LLM_PROVIDER", "")
+            except Exception:
+                self.configured_provider = ""
         self.python_rules = load_rules('python')
         self.rule_engine = RuleEngine(self.python_rules)
 
@@ -189,33 +202,88 @@ class AnalysisService(AnalysisServicePort):
 
             # Recommendation engine (Deterministic fallback & AI preferred if valid)
             corrected_code = None
+            correction_scope = None
             correction_diff = None
             verification = None
             raw_ai_corrected = ai_payload.get("corrected_code") if isinstance(ai_payload, dict) else None
             ai_corrected_code = raw_ai_corrected if isinstance(raw_ai_corrected, str) else None
 
+            affected_region = (ai_payload.get("affected_code") if ai_ok else None) or static_expl.get("affected_code")
+            base_line = final_location.line if (final_location and final_location.line) else None
+
             if ai_corrected_code:
                 corrected_code = ai_corrected_code
-                correction_diff = generate_correction_diff(normalized.source_code, corrected_code)
-                if verify_correction(corrected_code):
+                correction_scope = classify_correction_scope(
+                    normalized.source_code,
+                    corrected_code,
+                    affected_code=affected_region
+                )
+                if correction_scope == "fragment":
+                    diff_orig = affected_region if affected_region else (
+                        normalized.source_code.splitlines()[base_line - 1]
+                        if (base_line and 0 < base_line <= len(normalized.source_code.splitlines()))
+                        else normalized.source_code
+                    )
+                    correction_diff = generate_correction_diff(
+                        diff_orig, corrected_code, scope="fragment", base_line=base_line
+                    )
+                else:
+                    correction_diff = generate_correction_diff(
+                        normalized.source_code, corrected_code, scope="full_program"
+                    )
+
+                is_valid = verify_correction(corrected_code)
+                if not is_valid and correction_scope == "fragment":
+                    candidate = None
+                    if affected_region and affected_region in normalized.source_code:
+                        candidate = normalized.source_code.replace(affected_region, corrected_code, 1)
+                    elif base_line and 0 < base_line <= len(normalized.source_code.splitlines()):
+                        src_lines = normalized.source_code.splitlines()
+                        src_lines[base_line - 1] = corrected_code
+                        candidate = "\n".join(src_lines)
+                    if candidate and verify_correction(candidate):
+                        is_valid = True
+
+                if is_valid:
                     verification = Verification(
                         corrected_code_parses=True,
                         original_finding_resolved=True,
-                        note="Passes syntax verification re-check."
+                        note="Passes syntax verification re-check. Note: Passing syntax validation does not guarantee runtime or logical correctness."
+                    )
+                else:
+                    verification = Verification(
+                        corrected_code_parses=False,
+                        original_finding_resolved=False,
+                        note="Suggestion requires review: Syntax validation could not be confirmed."
                     )
             elif primary:
                 possible_correction = attempt_deterministic_correction(normalized.source_code, primary)
                 if possible_correction:
                     if verify_correction(possible_correction):
                         corrected_code = possible_correction
-                        correction_diff = generate_correction_diff(normalized.source_code, corrected_code)
+                        correction_scope = classify_correction_scope(
+                            normalized.source_code,
+                            corrected_code,
+                            affected_code=affected_region
+                        )
+                        correction_diff = generate_correction_diff(
+                            normalized.source_code,
+                            corrected_code,
+                            scope=correction_scope,
+                            base_line=base_line
+                        )
                         verification = Verification(
                             corrected_code_parses=True,
                             original_finding_resolved=True,
-                            note="Passes deterministic syntax verification re-check."
+                            note="Passes deterministic syntax verification re-check. Note: Passing syntax validation does not guarantee runtime or logical correctness."
                         )
                     else:
                         analyzer_errors.append("Deterministic correction failed static verification.")
+                        verification = Verification(
+                            corrected_code_parses=False,
+                            original_finding_resolved=False,
+                            note="Suggestion requires review: Deterministic correction failed static verification."
+                        )
 
             # Resolve educational fields based on whether AI ran successfully or static path is active
             if ai_ok:
@@ -277,6 +345,21 @@ class AnalysisService(AnalysisServicePort):
                     "quiz_question": "static",
                 }
 
+            # Distinguish configured provider from actual analysis engine
+            conf_provider = getattr(self, "configured_provider", "")
+            if not conf_provider and ai_outcome and ai_outcome.provider:
+                conf_provider = ai_outcome.provider
+            if not conf_provider:
+                conf_provider = "mock"
+
+            if ai_ok:
+                if ai_outcome.status == AIStatus.MOCK:
+                    actual_provider = "MockProvider"
+                else:
+                    actual_provider = ai_outcome.provider or conf_provider or "ai"
+            else:
+                actual_provider = "Static Analysis Engine"
+
             # Build Result
             result = AnalysisResult(
                 analysis_id=str(uuid.uuid4()),
@@ -285,11 +368,13 @@ class AnalysisService(AnalysisServicePort):
                 error_type=final_error_type.value,
                 severity=final_severity.value,
                 location=final_location,
+                source_code=normalized.source_code,
                 summary=summary_text,
                 explanation=explanation,
                 probable_cause=probable_cause,
                 affected_code=affected_code,
                 corrected_code=corrected_code,
+                correction_scope=correction_scope,
                 correction_diff=correction_diff,
                 debugging_steps=debugging_steps,
                 prevention_tip=prevention_tip,
@@ -308,6 +393,8 @@ class AnalysisService(AnalysisServicePort):
                     analysis_mode=analysis_mode,
                     prompt_version="v1",
                     provider=ai_outcome.provider or "" if ai_outcome else "",
+                    configured_provider=conf_provider,
+                    actual_provider=actual_provider,
                     model=ai_outcome.model or "" if ai_outcome else "",
                     ai_latency_ms=ai_outcome.latency_ms if ai_outcome else 0,
                     analyzers_run=analyzers_run,
@@ -329,16 +416,20 @@ class AnalysisService(AnalysisServicePort):
         except Exception as e:
             # Catch pipeline level exceptions and return valid result
             analyzer_errors.append(f"Pipeline error: {type(e).__name__}: {str(e)}")
+            conf_provider = getattr(self, "configured_provider", "") or "mock"
             return AnalysisResult(
                 analysis_id=str(uuid.uuid4()),
                 created_at=datetime.now(timezone.utc).isoformat(),
                 language=request.language.value,
                 error_type=ErrorType.UNKNOWN.value,
                 severity=Severity.UNKNOWN.value,
+                source_code=request.source_code,
                 summary="Analysis failed due to internal pipeline error",
                 ai_status=AIStatus.DISABLED,
                 analysis_metadata=AnalysisMetadata(
                     analysis_mode="static_only",
+                    configured_provider=conf_provider,
+                    actual_provider="Static Analysis Engine",
                     analyzers_run=analyzers_run,
                     analyzer_errors=analyzer_errors,
                     history_saved=False

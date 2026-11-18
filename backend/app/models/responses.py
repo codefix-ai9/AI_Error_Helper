@@ -13,6 +13,8 @@ class AnalysisMetadata(BaseModel):
     pipeline_version: str = "1.0"
     prompt_version: str = ""
     provider: str = ""
+    configured_provider: str = ""
+    actual_provider: str = ""
     model: str = ""
     ai_latency_ms: int = 0
     analyzers_run: List[str] = Field(default_factory=list)
@@ -28,11 +30,13 @@ class AnalysisResult(BaseModel):
     error_type: ErrorType
     severity: Severity
     location: Optional[Location] = None
+    source_code: Optional[str] = None
     summary: str
     explanation: Optional[str] = None
     probable_cause: Optional[str] = None
     affected_code: Optional[str] = None
     corrected_code: Optional[str] = None
+    correction_scope: Optional[str] = None  # "full_program" or "fragment"
     correction_diff: Optional[CorrectionDiff] = None
     debugging_steps: List[str] = Field(default_factory=list)
     prevention_tip: Optional[str] = None

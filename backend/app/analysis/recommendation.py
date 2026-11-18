@@ -12,36 +12,108 @@ def verify_correction(corrected_code: str) -> bool:
     except SyntaxError:
         return False
 
-def generate_correction_diff(original: str, corrected: str) -> CorrectionDiff:
-    """Generates a correction diff using difflib."""
-    original_lines = original.splitlines()
-    corrected_lines = corrected.splitlines()
+def classify_correction_scope(source_code: str, corrected: str, affected_code: Optional[str] = None) -> str:
+    """
+    Determines whether `corrected` represents a 'full_program' or a 'fragment'.
+    Defaults to 'fragment' when uncertain.
+    """
+    if not corrected or not source_code:
+        return "fragment"
+
+    clean_source = source_code.strip()
+    clean_corrected = corrected.strip()
+
+    if clean_source == clean_corrected:
+        return "full_program"
+
+    src_lines = source_code.splitlines()
+    corr_lines = corrected.splitlines()
+
+    # If the correction is a single line but source has multiple lines, it's a fragment
+    if len(corr_lines) <= 1 and len(src_lines) > 1:
+        return "fragment"
+
+    # If affected_code is provided and corrected matches it closely while source is larger
+    if affected_code:
+        clean_affected = affected_code.strip()
+        if clean_corrected == clean_affected or clean_corrected in clean_affected:
+            return "fragment"
+
+    # Check structural preservation for multi-line source code
+    if len(src_lines) > 1:
+        sm = difflib.SequenceMatcher(None, [l.strip() for l in src_lines], [l.strip() for l in corr_lines])
+        matching_blocks = sm.get_matching_blocks()
+        total_matched_lines = sum(b.size for b in matching_blocks)
+
+        if len(src_lines) >= 3:
+            ratio = total_matched_lines / len(src_lines)
+            len_ratio = len(corr_lines) / len(src_lines)
+            # Reliable evidence: retains surrounding non-affected context and parses
+            if ratio >= 0.5 and len_ratio >= 0.5 and verify_correction(corrected):
+                return "full_program"
+            return "fragment"
+        elif len(src_lines) == 2:
+            if total_matched_lines >= 1 and len(corr_lines) >= 2 and verify_correction(corrected):
+                return "full_program"
+            return "fragment"
+
+    # If source is a single line, only mark full_program if it parses cleanly as a complete statement
+    if len(src_lines) == 1 and len(corr_lines) == 1:
+        if verify_correction(corrected):
+            return "full_program"
+
+    return "fragment"
+
+
+def generate_correction_diff(
+    original: str,
+    corrected: str,
+    scope: Optional[str] = None,
+    base_line: Optional[int] = None
+) -> CorrectionDiff:
+    """Generates a correction diff using difflib with support for fragment base_line offsets."""
+    original_lines = original.splitlines() if original else []
+    corrected_lines = corrected.splitlines() if corrected else []
 
     unified_diff = list(difflib.unified_diff(
-        original_lines, corrected_lines, 
+        original_lines, corrected_lines,
         fromfile='original', tofile='corrected', lineterm=''
     ))
-    
+
+    offset = (base_line - 1) if (base_line and base_line > 1 and scope == "fragment") else 0
     changed_lines_before = []
     changed_lines_after = []
-    
+    adjusted_unified = []
+
     if unified_diff:
         for i, line in enumerate(unified_diff):
             if line.startswith('@@'):
                 parts = line.split(' ')
                 if len(parts) >= 3:
                     try:
-                        before_start = int(parts[1].split(',')[0].replace('-', ''))
-                        after_start = int(parts[2].split(',')[0].replace('+', ''))
+                        before_part = parts[1].replace('-', '')
+                        before_start = int(before_part.split(',')[0]) + offset
+                        after_part = parts[2].replace('+', '')
+                        after_start = int(after_part.split(',')[0]) + offset
                         changed_lines_before.append(before_start)
                         changed_lines_after.append(after_start)
-                    except ValueError:
+
+                        if offset > 0:
+                            before_len = ("," + before_part.split(',')[1]) if ',' in before_part else ""
+                            after_len = ("," + after_part.split(',')[1]) if ',' in after_part else ""
+                            adjusted_line = f"@@ -{before_start}{before_len} +{after_start}{after_len} @@"
+                            adjusted_unified.append(adjusted_line)
+                            continue
+                    except (ValueError, IndexError):
                         pass
-                        
+            adjusted_unified.append(line)
+
     return CorrectionDiff(
         changed_lines_before=changed_lines_before,
         changed_lines_after=changed_lines_after,
-        unified="\n".join(unified_diff)
+        unified="\n".join(adjusted_unified if offset > 0 else unified_diff),
+        scope=scope,
+        base_line=base_line
     )
 
 def attempt_deterministic_correction(source_code: str, finding: Finding) -> Optional[str]:

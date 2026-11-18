@@ -100,3 +100,76 @@ def test_valid_python_code_no_issues_detected(service):
     assert "cannot guarantee" in result.probable_cause.lower() or "dynamic runtime" in result.probable_cause.lower()
     assert result.corrected_code is None
 
+
+def test_ai_unavailable_static_fallback_provenance(service):
+    service.configured_provider = "openai"
+    service.ai_engine.explain.return_value = AIOutcome(
+        status=AIStatus.UNAVAILABLE,
+        provider="openai",
+        warnings=["RateLimitError: Quota or credit balance exhausted for AI provider. Local static analysis fallback active."]
+    )
+    req = AnalyzeRequest(source_code="print('Hello'\n", error_input="SyntaxError: unexpected EOF", language="python")
+    result = service.analyze(req)
+
+    assert result.analysis_metadata.analysis_mode == "static_only"
+    assert result.analysis_metadata.configured_provider == "openai"
+    assert result.analysis_metadata.actual_provider == "Static Analysis Engine"
+    assert result.ai_status == AIStatus.UNAVAILABLE
+    assert len(result.static_findings) >= 1
+    assert result.static_findings[0].category == "Syntax"
+    assert "Quota or credit balance exhausted" in result.analysis_metadata.warnings[0]
+
+
+def test_correction_scope_and_verification_truthfulness(service):
+    # AI returns only a 1-line fragment
+    service.ai_engine.explain.return_value = AIOutcome(
+        status=AIStatus.OK,
+        payload={
+            "explanation": "Add colon to if statement",
+            "probable_cause": "Missing colon",
+            "affected_code": "if x > 10",
+            "corrected_code": "if x > 10:",
+            "debugging_steps": ["Step 1", "Step 2", "Step 3"],
+            "prevention_tip": "Check colons",
+            "key_concept": "Syntax",
+            "uncertainty_note": "Syntax check only"
+        }
+    )
+    req = AnalyzeRequest(
+        source_code="x = 15\nif x > 10\n    print('greater')\n",
+        error_input="SyntaxError: expected ':'",
+        language="python"
+    )
+    result = service.analyze(req)
+    assert result.correction_scope == "fragment"
+    assert result.verification is not None
+    assert result.verification.corrected_code_parses is True
+    assert "does not guarantee runtime or logical correctness" in result.verification.note
+
+
+def test_correction_syntax_failure_marked_as_requiring_review(service):
+    # AI returns invalid syntax in corrected_code
+    service.ai_engine.explain.return_value = AIOutcome(
+        status=AIStatus.OK,
+        payload={
+            "explanation": "Attempted fix",
+            "probable_cause": "Typo",
+            "affected_code": "if x > 10",
+            "corrected_code": "if x > > 10:",
+            "debugging_steps": ["Step 1", "Step 2", "Step 3"],
+            "prevention_tip": "Check syntax",
+            "key_concept": "Syntax",
+            "uncertainty_note": "Unverified"
+        }
+    )
+    req = AnalyzeRequest(
+        source_code="x = 15\nif x > 10\n    print('greater')\n",
+        error_input="SyntaxError: expected ':'",
+        language="python"
+    )
+    result = service.analyze(req)
+    assert result.verification is not None
+    assert result.verification.corrected_code_parses is False
+    assert result.verification.original_finding_resolved is False
+    assert "Suggestion requires review" in result.verification.note
+
