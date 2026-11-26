@@ -57,3 +57,7 @@ AI_Error_Helper/
 htmlcov/
 
 frontend/.env.test
+
+.env
+.env.*
+!.env.example
