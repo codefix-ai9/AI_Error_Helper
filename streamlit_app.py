@@ -1,4 +1,5 @@
 
+import os
 import streamlit as st
 
 from backend.app.core.config import Settings
@@ -15,6 +16,10 @@ st.set_page_config(
 
 @st.cache_resource
 def load_service():
+    for key in ("LLM_PROVIDER", "LLM_MODEL", "LLM_API_KEY"):
+        if key in st.secrets:
+            os.environ[key] = str(st.secrets[key])
+
     settings = Settings()
     return get_analysis_service(settings)
 
