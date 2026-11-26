@@ -196,6 +196,86 @@ def attempt_deterministic_correction(source_code: str, finding: Finding) -> Opti
         if candidate != source_code and verify_correction(candidate):
             return candidate
 
+    if rule_id == "PY_LOGIC_DISCOUNT_ADDITION":
+        candidate = correct_discount_addition(source_code, finding)
+        if candidate and candidate != source_code and verify_correction(candidate):
+            return candidate
+
+    return None
+
+
+def correct_discount_addition(source_code: str, finding: Finding) -> Optional[str]:
+    """
+    Deterministically corrects an erroneous addition in a percentage-discount calculation,
+    replacing the addition operator with subtraction on the targeted formula.
+    Preserves all unrelated source code and formatting.
+    """
+    if not source_code:
+        return None
+
+    try:
+        tree = ast.parse(source_code)
+    except SyntaxError:
+        return None
+
+    from backend.app.analysis.languages.python.logical_rules import _is_base_price_name, _extract_var_name
+
+    target_line = finding.location.line if (finding.location and finding.location.line) else None
+    lines = source_code.splitlines()
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+            if target_line is not None and node.lineno != target_line:
+                continue
+
+            line_idx = node.lineno - 1
+            if not (0 <= line_idx < len(lines)):
+                continue
+
+            orig_line = lines[line_idx]
+
+            left_name = _extract_var_name(node.left)
+            right_name = _extract_var_name(node.right)
+            left_is_base = _is_base_price_name(left_name)
+            right_is_base = _is_base_price_name(right_name)
+
+            # Case B: reverse order where right is base and left is discount term: (term) + base -> base - (term)
+            if right_is_base and not left_is_base:
+                if hasattr(node, "col_offset") and hasattr(node, "end_col_offset"):
+                    start = node.col_offset
+                    end = node.end_col_offset
+                    if start is not None and end is not None and 0 <= start < end <= len(orig_line):
+                        term_part = orig_line[node.left.col_offset:node.left.end_col_offset].strip()
+                        base_part = orig_line[node.right.col_offset:node.right.end_col_offset].strip()
+                        if not (term_part.startswith("(") and term_part.endswith(")")):
+                            term_part = f"({term_part})"
+                        new_expr = f"{base_part} - {term_part}"
+                        new_line = orig_line[:start] + new_expr + orig_line[end:]
+                        candidate_lines = list(lines)
+                        candidate_lines[line_idx] = new_line
+                        candidate = "\n".join(candidate_lines)
+                        if source_code.endswith("\n"):
+                            candidate += "\n"
+                        if verify_correction(candidate):
+                            return candidate
+
+            # Case A: normal order: base + (term) -> base - (term)
+            if hasattr(node.left, "end_col_offset") and hasattr(node.right, "col_offset"):
+                left_end = node.left.end_col_offset
+                right_start = node.right.col_offset
+                if left_end is not None and right_start is not None and 0 <= left_end < right_start <= len(orig_line):
+                    between = orig_line[left_end:right_start]
+                    if "+" in between:
+                        new_between = between.replace("+", "-", 1)
+                        new_line = orig_line[:left_end] + new_between + orig_line[right_start:]
+                        candidate_lines = list(lines)
+                        candidate_lines[line_idx] = new_line
+                        candidate = "\n".join(candidate_lines)
+                        if source_code.endswith("\n"):
+                            candidate += "\n"
+                        if verify_correction(candidate):
+                            return candidate
+
     return None
 
 

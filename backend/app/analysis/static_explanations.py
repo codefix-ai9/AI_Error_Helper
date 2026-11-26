@@ -202,6 +202,45 @@ def get_static_explanation(
 
     # 4. LOGIC RULES
     if cat_str == ErrorType.LOGIC.value or rule_id.startswith("PY_LOGIC_"):
+        if rule_id == "PY_LOGIC_DISCOUNT_ADDITION" or "discount" in msg:
+            evidence_detail = ""
+            if finding and "actual formula result:" in finding.message:
+                try:
+                    paren_part = finding.message.split("(")[-1].rstrip(").")
+                    evidence_detail = f" Specifically, {paren_part}."
+                except Exception:
+                    pass
+
+            return {
+                "summary": "Logic Warning: Discount amount added instead of subtracted",
+                "explanation": (
+                    "A discount amount is being added to the base price instead of subtracted. "
+                    "In business logic, a discount represents a reduction in cost; adding the percentage calculation "
+                    f"causes the final price to increase rather than decrease.{evidence_detail}"
+                ),
+                "probable_cause": "Used the addition operator '+' instead of subtraction '-' in a percentage discount formula.",
+                "affected_code": affected_code,
+                "debugging_steps": [
+                    "Locate the discount calculation line and replace the addition operator '+' with subtraction '-'.",
+                    "Verify the formula follows the standard pattern: final_price = price - (price * discount / 100) or final_price = price * (1 - discount / 100).",
+                    "Verify edge cases such as 0% discount (final price equals base price) and 100% discount (final price is 0)."
+                ],
+                "prevention_tip": "Always test percentage-based formulas with round numbers (e.g., $1,000 with a 20% discount should yield $800, not $1,200).",
+                "key_concept": "Mathematical Invariant Verification and Business Logic Testing",
+                "practice_exercise": (
+                    "Write a function 'apply_discount(price, discount_pct)' that validates discount_pct is between 0 and 100 "
+                    "and returns 'price - (price * discount_pct / 100)'."
+                ),
+                "quiz_question": (
+                    "If an item costs $1,000 and has a 20% discount, which formula and result are correct?\n"
+                    "A) price + (price * discount / 100) -> 1200\n"
+                    "B) price - (price * discount / 100) -> 800\n"
+                    "C) price * (discount / 100) -> 200\n"
+                    "D) price / (1 - discount / 100) -> 1250\n"
+                    "Answer: B"
+                )
+            }
+
         if rule_id == "PY_LOGIC_MUTABLE_DEFAULT" or "mutable" in msg:
             return {
                 "summary": "Logic Warning: Mutable default argument in function signature",

@@ -20,6 +20,7 @@ from backend.app.collector.collector import classify_and_split
 from backend.app.analysis.languages.python.ast_parser import parse_ast_for_errors
 from backend.app.analysis.languages.python.traceback_parser import parse_traceback
 from backend.app.analysis.rules.engine import RuleEngine, load_rules, compute_confidence
+from backend.app.analysis.languages.python.logical_rules import detect_logical_errors
 from backend.app.analysis.recommendation import (
     attempt_deterministic_correction,
     verify_correction,
@@ -48,7 +49,7 @@ def get_severity(category: str) -> Severity:
 
 
 def determine_input_signal(finding: Finding) -> str:
-    if finding.source == 'ast_parser':
+    if finding.source in ('ast_parser', 'logical_detector'):
         return 'source_code'
     if finding.source == 'rule_engine' and finding.rule_id.startswith('PY_LOGIC_'):
         return 'source_code'
@@ -105,6 +106,13 @@ class AnalysisService(AnalysisServicePort):
                 if re_f:
                     all_findings.append(re_f)
                 analyzer_errors.extend(re_e)
+
+                # Logical Rules
+                analyzers_run.append("python_logical_detector")
+                log_f, log_e = detect_logical_errors(normalized.source_code)
+                if log_f:
+                    all_findings.append(log_f)
+                analyzer_errors.extend(log_e)
             else:
                 # Unsupported languages (Java/JS for now just return empty)
                 pass

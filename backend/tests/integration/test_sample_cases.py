@@ -229,3 +229,104 @@ def test_sample_case_19_imported_name_not_flagged(service):
     assert res2.error_type != ErrorType.NAME_REFERENCE.value
     assert res2.severity == "LOW"
 
+
+# LOGICAL ERROR INTEGRATION & REGRESSION PRECEDENCE TESTS
+def test_sample_case_20_incorrect_discount_formula_detected(service):
+    source = (
+        "price = 1000\n"
+        "discount = 20\n"
+        "final_price = price + (price * discount / 100)"
+    )
+    req = AnalyzeRequest(language=Language.PYTHON, source_code=source)
+    res = service.analyze(req)
+
+    assert res.error_type == ErrorType.LOGIC.value
+    assert res.severity == "MEDIUM"
+    assert res.location is not None
+    assert res.location.line == 3
+    assert res.confidence == 0.40
+    assert "static" in res.confidence_basis
+    assert "python_logical_detector" in res.analysis_metadata.analyzers_run
+    assert res.static_findings[0].rule_id == "PY_LOGIC_DISCOUNT_ADDITION"
+    assert res.static_findings[0].category == "Logic"
+
+    # Deterministic correction & diff
+    assert res.corrected_code is not None
+    assert "final_price = price - (price * discount / 100)" in res.corrected_code
+    assert res.correction_diff is not None
+    assert "-final_price = price + (price * discount / 100)" in res.correction_diff.unified
+    assert "+final_price = price - (price * discount / 100)" in res.correction_diff.unified
+
+    # Verification truthfulness
+    assert res.verification is not None
+    assert res.verification.corrected_code_parses is True
+    assert res.verification.original_finding_resolved is True
+    assert "does not guarantee runtime or logical correctness" in res.verification.note
+
+    # Static Educational Explanation
+    assert "1200" in res.explanation and "800" in res.explanation
+    assert res.quiz_question is not None
+
+
+def test_sample_case_21_corrected_discount_formula_returns_no_issues(service):
+    source = (
+        "price = 1000\n"
+        "discount = 20\n"
+        "final_price = price - (price * discount / 100)"
+    )
+    req = AnalyzeRequest(language=Language.PYTHON, source_code=source)
+    res = service.analyze(req)
+
+    assert res.error_type == ErrorType.NO_ISSUES_DETECTED.value
+    assert res.severity == "LOW"
+    assert res.location is None
+    assert res.corrected_code is None
+
+
+def test_sample_case_22_syntax_error_takes_precedence_over_logical_error(service):
+    # SyntaxError must remain higher priority than logical warnings
+    source = (
+        "price = 1000\n"
+        "discount = 20\n"
+        "final_price = price + (price * discount / 100\n"
+    )
+    req = AnalyzeRequest(
+        language=Language.PYTHON,
+        source_code=source,
+        error_input="SyntaxError: unexpected EOF while parsing"
+    )
+    res = service.analyze(req)
+
+    assert res.error_type == ErrorType.SYNTAX.value
+    assert res.error_type != ErrorType.LOGIC.value
+    assert res.severity == "HIGH"
+
+
+def test_sample_case_23_undefined_variable_takes_precedence_over_logical_error(service):
+    # NameError must remain higher priority than logical warnings
+    source = "final_price = price + (price * discount / 100)"
+    req = AnalyzeRequest(language=Language.PYTHON, source_code=source)
+    res = service.analyze(req)
+
+    assert res.error_type == ErrorType.NAME_REFERENCE.value
+    assert res.error_type != ErrorType.LOGIC.value
+    assert res.severity == "HIGH"
+    assert res.location.line == 1
+
+
+def test_sample_case_24_normal_addition_tax_returns_no_issues(service):
+    source = "price = 1000\ntax = 50\ntotal = price + tax"
+    req = AnalyzeRequest(language=Language.PYTHON, source_code=source)
+    res = service.analyze(req)
+
+    assert res.error_type == ErrorType.NO_ISSUES_DETECTED.value
+    assert res.severity == "LOW"
+
+
+def test_sample_case_25_unrelated_arithmetic_returns_no_issues(service):
+    source = "x = 100\ny = 5\nz = x + (x * y / 100)"
+    req = AnalyzeRequest(language=Language.PYTHON, source_code=source)
+    res = service.analyze(req)
+
+    assert res.error_type == ErrorType.NO_ISSUES_DETECTED.value
+    assert res.severity == "LOW"

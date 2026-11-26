@@ -55,3 +55,5 @@ AI_Error_Helper/
 # --- Test Coverage ---
 .coverage
 htmlcov/
+
+frontend/.env.test
