@@ -141,9 +141,14 @@ describe('ResultPanel', () => {
   it('shows AI-unavailable banner when ai_status is disabled', () => {
     const disabledResult = { ...mockResult, ai_status: 'disabled' };
     render(<ResultPanel result={disabledResult} />);
-    // AIUnavailableBanner should render
     const banner = document.querySelector('.ai-unavailable-banner');
-    // The banner component should exist or not throw
+    expect(banner).not.toBeNull();
+    expect(screen.getByText('Analysis Mode: Local Static Analysis')).toBeDefined();
+    expect(
+      screen.getByText(
+        'The system is currently using its local analysis engine to identify programming errors, explain possible causes, and suggest corrections. AI-powered assistance is temporarily unavailable.'
+      )
+    ).toBeDefined();
   });
 
   it('calls copy to clipboard when Copy button clicked', async () => {
@@ -212,7 +217,7 @@ describe('ResultPanel', () => {
     expect(screen.getByText('Static Analysis Engine')).toBeDefined();
   });
 
-  it('renders quota exhaustion message in AIUnavailableBanner when credits are exhausted', () => {
+  it('renders clean fallback banner and hides raw technical provider errors when credits or AI are unavailable', () => {
     const quotaResult = {
       ...mockResult,
       ai_status: 'unavailable',
@@ -220,12 +225,25 @@ describe('ResultPanel', () => {
         ...mockResult.analysis_metadata,
         analysis_mode: 'static_only',
         configured_provider: 'openai',
-        warnings: ['RateLimitError: Quota or credit balance exhausted for AI provider. Local static analysis fallback active.']
+        warnings: [
+          'RateLimitError: Quota or credit balance exhausted for AI provider. Local static analysis fallback active.',
+          'sk-proj-testkey123456789'
+        ]
       }
     };
     render(<ResultPanel result={quotaResult} />);
-    expect(screen.getByText(/AI assistance is unavailable due to exhausted provider quota\/credits/)).toBeDefined();
-    expect(screen.getByText(/Core static analysis and compiler findings remain 100% active/)).toBeDefined();
+    expect(screen.getByText('Analysis Mode: Local Static Analysis')).toBeDefined();
+    expect(
+      screen.getByText(
+        'The system is currently using its local analysis engine to identify programming errors, explain possible causes, and suggest corrections. AI-powered assistance is temporarily unavailable.'
+      )
+    ).toBeDefined();
+
+    // Verify technical provider errors and quota text are not shown in banner or dashboard
+    expect(screen.queryByText(/RateLimitError/)).toBeNull();
+    expect(screen.queryByText(/Quota or credit balance exhausted/)).toBeNull();
+    expect(screen.queryByText(/sk-proj-testkey/)).toBeNull();
+    expect(screen.queryByText(/Provider note:/)).toBeNull();
   });
 
   it('renders fragment correction heading and badge for snippet suggestions', () => {

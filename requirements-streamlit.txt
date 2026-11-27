@@ -1,0 +1,4 @@
+# Streamlit interface dependencies for AI-Based Programming Error Helper
+streamlit>=1.40.0,<2.0
+requests>=2.28.0
+httpx>=0.28.0
